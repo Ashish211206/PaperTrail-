@@ -1,11 +1,14 @@
 """Render a silent, captioned walkthrough from the app's real demo data.
 
-Run npx tsx scripts/walkthrough-data.ts first. Requires Pillow, numpy and
-opencv-python. The illustration is intentionally labeled as a reconstruction.
+Run npx tsx scripts/walkthrough-data.ts first. Requires Pillow, numpy,
+opencv-python and imageio-ffmpeg. The illustration is labeled as a reconstruction.
 """
 import json
+import subprocess
+import tempfile
 from pathlib import Path
 import cv2
+import imageio_ffmpeg
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
@@ -216,7 +219,9 @@ add(im, 'Next steps', 'The queue is a starting point. It does not estimate effor
     'Ask the operations lead about constraints before adding more automation.')
 
 out = ROOT / 'walkthrough.mp4'
-writer = cv2.VideoWriter(str(out), cv2.VideoWriter_fourcc(*'mp4v'), FPS, (W, H))
+temporary = tempfile.TemporaryDirectory()
+intermediate = Path(temporary.name) / 'frames.mp4'
+writer = cv2.VideoWriter(str(intermediate), cv2.VideoWriter_fourcc(*'mp4v'), FPS, (W, H))
 if not writer.isOpened(): raise RuntimeError('Could not open MP4 video encoder')
 try:
     for scene_index, (im, _) in enumerate(scenes):
@@ -228,4 +233,13 @@ try:
             writer.write(current)
 finally:
     writer.release()
+try:
+    subprocess.run([
+        imageio_ffmpeg.get_ffmpeg_exe(), '-hide_banner', '-loglevel', 'error', '-y',
+        '-i', str(intermediate), '-vf', 'fps=24,format=yuv420p',
+        '-c:v', 'libx264', '-profile:v', 'main', '-level', '4.0',
+        '-preset', 'medium', '-crf', '20', '-movflags', '+faststart', '-an', str(out)
+    ], check=True)
+finally:
+    temporary.cleanup()
 print(f'Wrote {out} ({len(scenes)*SECONDS} seconds)')

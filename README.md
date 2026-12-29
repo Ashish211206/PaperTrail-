@@ -44,7 +44,7 @@ AI assisted with the implementation, tests and documentation. The initial native
 
 ## Walkthrough and remaining work
 
-`walkthrough.mp4` is a 3 minute 12 second silent, captioned **illustrated walkthrough**. It uses real seeded application data and an excerpt of the transition code. The illustrations are generated from the app's data and are not a live screen recording. To regenerate it, run `npx tsx scripts/walkthrough-data.ts` and then `python scripts/make_walkthrough.py`. The second command requires Pillow, NumPy and OpenCV. A live screen recording with your own explanation would be a useful replacement for the submission.
+`walkthrough.mp4` is a 3 minute 12 second silent, captioned **illustrated walkthrough**. It uses real seeded application data and an excerpt of the transition code. The illustrations are generated from the app's data and are not a live screen recording. The video uses H.264 with 4:2:0 color for broad playback support. To regenerate it, run `npx tsx scripts/walkthrough-data.ts` and then `python scripts/make_walkthrough.py`. The second command requires Pillow, NumPy, OpenCV and imageio-ffmpeg. A live screen recording with your own explanation would be a useful replacement for the submission.
 
 The demo has no authentication or authorization for the operations API. Keep it on localhost or a trusted development machine. Before deployment, add staff authentication, access control, customer lookup rate limiting, backups and a database with safe multi-process writes. The queue does not estimate effort or account for staff skills. The original sample data still needs to be supplied. No hosted deployment or GitHub remote is configured.
 
