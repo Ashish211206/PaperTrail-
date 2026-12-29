@@ -1,0 +1,17 @@
+.overlay {
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: #1c302a66;
+}
+.drawer {
+  width: min(540px, 100%);
+  height: auto;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 16px 55px #14281d40;
+}
+.drawer-head { flex: none; }
+.drawer-body { min-height: 0; }

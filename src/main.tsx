@@ -1,8 +1,9 @@
-import React, { useEffect, useState, type FormEvent } from 'react';
+import React, { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { History, ListedOrder, OrderStage, Service } from '../server/domain';
 import { Icon } from './icons';
 import './style.css';
+import './dialog.css';
 
 type Meta = { today: string; stages: Record<OrderStage, string>; services: Record<Service, string> };
 const stages: OrderStage[] = ['RECEIVED', 'DOCUMENTS_CHECKED', 'SUBMITTED', 'ISSUED', 'DELIVERED'];
@@ -127,6 +128,7 @@ function App() {
 }
 
 function OrderPanel({ order, onClose, onChange }: { order: ListedOrder; onClose: () => void; onChange: () => Promise<void> }) {
+  const dialogRef = useRef<HTMLElement>(null);
   const [historyRows, setHistoryRows] = useState<History[]>([]);
   const [actor, setActor] = useState('');
   const [reason, setReason] = useState('');
@@ -136,7 +138,26 @@ function OrderPanel({ order, onClose, onChange }: { order: ListedOrder; onClose:
   async function loadHistory() { setHistoryRows(await api<History[]>('/api/orders/' + encodeURIComponent(order.reference) + '/history')); }
   useEffect(() => { loadHistory().catch(e => setError(e.message)); }, [order.reference]);
   useEffect(() => {
-    const handle = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    dialogRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      previousFocus?.focus();
+    };
+  }, []);
+  useEffect(() => {
+    const handle = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { onClose(); return; }
+      if (e.key !== 'Tab') return;
+      const items = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href]'
+      ) || []);
+      if (!items.length) return;
+      if (e.shiftKey && document.activeElement === items[0]) { e.preventDefault(); items.at(-1)?.focus(); }
+      else if (!e.shiftKey && document.activeElement === items.at(-1)) { e.preventDefault(); items[0].focus(); }
+    };
     window.addEventListener('keydown', handle);
     return () => window.removeEventListener('keydown', handle);
   }, [onClose]);
@@ -147,7 +168,7 @@ function OrderPanel({ order, onClose, onChange }: { order: ListedOrder; onClose:
       setHolding(false); setReason(''); await onChange(); await loadHistory();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
-  return <div className="overlay" onMouseDown={onClose}><section className="drawer" role="dialog" aria-modal="true" aria-label={'Order ' + order.reference} onMouseDown={e => e.stopPropagation()}>
+  return <div className="overlay" onMouseDown={onClose}><section ref={dialogRef} className="drawer" role="dialog" aria-modal="true" aria-label={'Order ' + order.reference} onMouseDown={e => e.stopPropagation()}>
     <div className="drawer-head"><div><div className="eyebrow">ORDER DETAILS</div><h2>{order.reference}</h2></div><button className="icon-button" aria-label="Close details" onClick={onClose}><Icon name="close"/></button></div>
     <div className="drawer-body">
       <div className="detail-status"><Badge value={order.urgency}/><span className="stage-pill">{stageLabels[order.stage]}</span></div>
