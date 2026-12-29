@@ -3,3 +3,4 @@ dist/
 data/*.sqlite*
 .env
 coverage/
+data/walkthrough-snapshot.json
