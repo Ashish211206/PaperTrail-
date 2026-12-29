@@ -74,7 +74,7 @@ function App() {
     (riskFilter === 'all' || (riskFilter === 'hold' ? o.stage === 'ON_HOLD' : o.urgency === riskFilter)) &&
     (o.reference + ' ' + serviceLabels[o.service]).toLowerCase().includes(search.toLowerCase())
   ).sort((a, b) => page === 'queue' ? queue.findIndex(o => o.reference === a.reference) - queue.findIndex(o => o.reference === b.reference)
-    : sort === 'priority' ? a.dueDate.localeCompare(b.dueDate) : b.receivedAt.localeCompare(a.receivedAt));
+    : sort === 'priority' ? Number(a.stage === 'DELIVERED') - Number(b.stage === 'DELIVERED') || a.dueDate.localeCompare(b.dueDate) : b.receivedAt.localeCompare(a.receivedAt));
   const current = orders.find(o => o.reference === selected);
   const pageTitle = page === 'queue' ? 'Daily priority queue' : page === 'track' ? 'Customer tracking' : 'Order overview';
   if (page === 'track') return <Tracking/>;
@@ -186,7 +186,7 @@ function Tracking() {
         <label>Email address<input required type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com"/></label>
         <button className="primary" disabled={busy}>{busy ? 'Searching…' : 'Check status'} <Icon name="arrow" size={17}/></button></form>
       {error && <div className="error">{error}</div>}
-      {result && <div className="tracking-result"><div className="eyebrow">{result.reference} · {result.service}</div><h2>{stageLabels[result.stage]}</h2><p>{descriptions[result.stage]}</p><Progress stage={result.stage}/><small>Target date: {dateLabel(result.dueDate, true)}</small></div>}
+      {result && <div className="tracking-result"><div className="eyebrow">{result.reference} · {result.service}</div><h2>{stageLabels[result.stage]}</h2><p>{descriptions[result.stage]}</p>{result.stage !== 'ON_HOLD' && <Progress stage={result.stage}/>}<small>Target date: {dateLabel(result.dueDate, true)}</small></div>}
     </div><a className="back-link" href="/">Operations workspace</a>
   </div>;
 }
