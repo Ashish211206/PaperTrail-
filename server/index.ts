@@ -25,4 +25,8 @@ if (process.argv.includes('--production')) {
   app.use(vite.middlewares);
 }
 const port = Number(process.env.PORT || 3000);
-app.listen(port, '127.0.0.1', () => console.log(`PaperTrail is running at http://127.0.0.1:${port}`));
+const server = app.listen(port, '127.0.0.1', () => console.log(`PaperTrail is running at http://127.0.0.1:${port}`));
+server.on('error', (error: NodeJS.ErrnoException) => {
+  console.error(error.code === 'EADDRINUSE' ? `Port ${port} is already in use.` : error.message);
+  process.exit(1);
+});

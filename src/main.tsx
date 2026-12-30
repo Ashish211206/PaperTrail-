@@ -30,9 +30,13 @@ function dateLabel(date: string, withYear = false) {
 function Badge({ value }: { value: ListedOrder['urgency'] }) {
   return <span className={'badge ' + value}><i />{urgencyLabels[value]}</span>;
 }
+function stepIndex(stage: OrderStage, heldFrom?: OrderStage | null) {
+  return stages.indexOf(stage === 'ON_HOLD' ? heldFrom || 'RECEIVED' : stage);
+}
 function Progress({ stage, heldFrom }: { stage: OrderStage; heldFrom?: OrderStage | null }) {
-  const n = stages.indexOf(stage === 'ON_HOLD' ? heldFrom || 'RECEIVED' : stage);
-  return <span className="progress" aria-label={'Stage ' + (n + 1) + ' of 5'}>{stages.map((s, i) => <i key={s} className={i <= n ? 'filled' : ''} />)}</span>;
+  const n = stepIndex(stage, heldFrom);
+  const label = stage === 'ON_HOLD' ? 'On hold at stage ' + (n + 1) + ' of 5' : 'Stage ' + (n + 1) + ' of 5';
+  return <span className="progress" aria-label={label}>{stages.map((s, i) => <i key={s} className={i < n ? 'filled' : i === n ? 'current' : ''} />)}</span>;
 }
 function App() {
   const [page, setPage] = useState(location.pathname === '/track' ? 'track' : 'overview');
@@ -57,6 +61,7 @@ function App() {
     window.addEventListener('popstate', pop);
     return () => window.removeEventListener('popstate', pop);
   }, []);
+  useEffect(() => { document.title = page === 'track' ? 'PaperTrail · Track your order' : 'PaperTrail · Operations'; }, [page]);
   function navigate(p: string) {
     setPage(p); setSelected(null); setSearch(''); setStageFilter('all'); setRiskFilter('all');
     const url = p === 'track' ? '/track' : '/';
@@ -75,10 +80,13 @@ function App() {
     (riskFilter === 'all' || (riskFilter === 'hold' ? o.stage === 'ON_HOLD' : o.urgency === riskFilter)) &&
     (o.reference + ' ' + serviceLabels[o.service]).toLowerCase().includes(search.toLowerCase())
   ).sort((a, b) => page === 'queue' ? queue.findIndex(o => o.reference === a.reference) - queue.findIndex(o => o.reference === b.reference)
-    : sort === 'priority' ? Number(a.stage === 'DELIVERED') - Number(b.stage === 'DELIVERED') || a.dueDate.localeCompare(b.dueDate) : b.receivedAt.localeCompare(a.receivedAt));
+    : sort === 'priority'
+      ? Number(a.stage === 'DELIVERED') - Number(b.stage === 'DELIVERED') || a.dueDate.localeCompare(b.dueDate) || a.reference.localeCompare(b.reference)
+      : b.receivedAt.localeCompare(a.receivedAt) || a.reference.localeCompare(b.reference));
+  const stageChoices = Object.entries(stageLabels).filter(([key]) => page === 'overview' || (key !== 'ON_HOLD' && key !== 'DELIVERED'));
   const current = orders.find(o => o.reference === selected);
   const pageTitle = page === 'queue' ? 'Daily priority queue' : page === 'track' ? 'Customer tracking' : 'Order overview';
-  if (page === 'track') return <Tracking/>;
+  if (page === 'track') return <Tracking onBack={() => navigate('overview')}/>;
   return <div className="app-shell">
     <aside className="sidebar">
       <div className="brand"><span className="brand-mark"><Icon name="brand" size={25}/></span><div><strong>PaperTrail</strong><small>Operations workspace</small></div></div>
@@ -90,37 +98,39 @@ function App() {
     <main>
       <header className="topbar"><div className="crumb">Workspace <Icon name="chevron" size={15}/> <b>{pageTitle}</b></div><span className="team-tag"><span className="avatar">OT</span> Operations team</span></header>
       <div className="content">
-      {page === 'track' ? <Tracking/> : <>
+      <>
         <div className="heading"><div><div className="eyebrow">OPERATIONS</div><h1>{pageTitle}</h1><p>{page === 'queue' ? 'The next 10 actionable orders, ranked for today.' : 'Monitor document orders and spot delays early.'}</p></div>
           {meta && <div className="date-chip"><Icon name="calendar" size={17}/>{dateLabel(meta.today, true)}</div>}</div>
         {error && <div className="error">{error} <button onClick={() => { setError(''); refresh().catch(e => setError(e.message)); }}>Retry</button></div>}
-        {page === 'overview' && <section className="metrics" aria-label="Order summary">{cards.map(c =>
-          <button className={'metric ' + c.color} key={c.label} onClick={() => { setRiskFilter(c.filter); setStageFilter('all'); setSearch(''); }}>
+        {page === 'overview' && !loading && <section className="metrics" aria-label="Order summary">{cards.map(c =>
+          <button className={'metric ' + c.color + (riskFilter === c.filter && stageFilter === 'all' && !search ? ' active' : '')} aria-pressed={riskFilter === c.filter && stageFilter === 'all' && !search} key={c.label} onClick={() => { setRiskFilter(c.filter); setStageFilter('all'); setSearch(''); }}>
             <div className="metric-top"><span className="metric-icon"><Icon name={c.icon} size={19}/></span><Icon name="chevron" size={15}/></div>
             <div className="metric-value">{c.value}</div><div className="metric-label">{c.label}</div><small>{c.note}</small>
           </button>)}</section>}
         {page === 'queue' && <div className="queue-note"><Icon name="spark"/><div><b>How this queue works</b><p>Late orders come first, followed by at-risk and on-track orders. Within each group, the earliest target or customer need date wins. Held and delivered orders are excluded.</p></div></div>}
         <section className="table-card">
-          <div className="table-heading"><div><h2>{page === 'queue' ? 'Today’s work list' : 'All orders'}</h2><p>{shown.length} {shown.length === 1 ? 'order' : 'orders'} shown</p></div>
+          <div className="table-heading"><div><h2>{page === 'queue' ? 'Today’s work list' : 'All orders'}</h2><p>{loading ? 'Loading orders…' : shown.length + ' ' + (shown.length === 1 ? 'order' : 'orders') + ' shown'}</p></div>
             {page === 'overview' && <button className="outline" onClick={() => navigate('queue')}><Icon name="spark" size={16}/> View priority queue <Icon name="arrow" size={16}/></button>}</div>
           <div className="filters">
             <label className="search-box"><Icon name="search" size={17}/><input placeholder="Search reference or service" value={search} onChange={e => setSearch(e.target.value)}/></label>
-            <label className="select-box"><Icon name="filter" size={15}/><select aria-label="Filter by stage" value={stageFilter} onChange={e => setStageFilter(e.target.value)}><option value="all">All stages</option>{Object.entries(stageLabels).map(([k,v]) => <option key={k} value={k}>{v}</option>)}</select><Icon name="down" size={14}/></label>
-            <label className="select-box"><select aria-label="Filter by urgency" value={riskFilter} onChange={e => setRiskFilter(e.target.value)}><option value="all">All statuses</option><option value="late">Late</option><option value="at-risk">At risk</option><option value="on-track">On track</option><option value="delivered">Delivered</option><option value="hold">On hold</option></select><Icon name="down" size={14}/></label>
-            {page === 'overview' && <label className="select-box"><select aria-label="Sort orders" value={sort} onChange={e => setSort(e.target.value)}><option value="priority">Due date</option><option value="recent">Newest first</option></select><Icon name="down" size={14}/></label>}
+            <label className="select-box"><Icon name="filter" size={15}/><select aria-label="Filter by stage" value={stageFilter} onChange={e => setStageFilter(e.target.value)}><option value="all">All stages</option>{stageChoices.map(([k,v]) => <option key={k} value={k}>{v}</option>)}</select><Icon name="down" size={14}/></label>
+            <label className="select-box"><select aria-label="Filter by urgency" value={riskFilter} onChange={e => setRiskFilter(e.target.value)}><option value="all">All statuses</option><option value="late">Late</option><option value="at-risk">At risk</option><option value="on-track">On track</option>{page === 'overview' && <><option value="delivered">Delivered</option><option value="hold">On hold</option></>}</select><Icon name="down" size={14}/></label>
+            {page === 'overview' && <label className="select-box"><select aria-label="Sort orders" value={sort} onChange={e => setSort(e.target.value)}><option value="priority">Open, then due date</option><option value="recent">Newest first</option></select><Icon name="down" size={14}/></label>}
           </div>
-          <div className="table-scroll"><table><thead><tr>{page === 'queue' && <th>#</th>}<th>Order</th><th>Current stage</th><th>Due date</th><th>Status</th><th></th></tr></thead>
-            <tbody>{shown.map((o, i) => <tr key={o.reference} onClick={() => setSelected(o.reference)}>
-              {page === 'queue' && <td className="rank">{i + 1}</td>}
+          <div className="table-scroll"><table><thead><tr>{page === 'queue' && <th>#</th>}<th>Order</th><th>Current stage</th><th>Due date</th><th>Need by</th><th>Status</th><th></th></tr></thead>
+            <tbody>{shown.map(o => <tr key={o.reference} className={selected === o.reference ? 'selected' : ''} onClick={() => setSelected(o.reference)}>
+              {page === 'queue' && <td className="rank">{queue.findIndex(item => item.reference === o.reference) + 1}</td>}
               <td><button className="ref-button" onClick={e => { e.stopPropagation(); setSelected(o.reference); }}>{o.reference}</button><small className="cell-sub">{serviceLabels[o.service]}</small></td>
               <td><span className="stage-text">{stageLabels[o.stage]}</span><Progress stage={o.stage} heldFrom={o.heldFrom}/></td>
-              <td className="due">{dateLabel(o.dueDate)}</td><td><Badge value={o.urgency}/></td><td><Icon name="chevron" size={16}/></td>
+              <td className="due">{dateLabel(o.dueDate)}</td>
+              <td className={o.neededBy && o.neededBy < o.dueDate ? 'need-soon' : ''}>{o.neededBy ? dateLabel(o.neededBy) : '—'}</td>
+              <td><Badge value={o.urgency}/></td><td><Icon name="chevron" size={16}/></td>
             </tr>)}</tbody></table>
             {!shown.length && <div className="empty">{loading ? 'Loading orders…' : 'No orders match these filters.'}</div>}
           </div>
           <div className="table-foot">Select an order to view its details and history.</div>
         </section>
-      </>}
+      </>
       </div>
     </main>
     {current && <OrderPanel key={current.reference} order={current} onClose={() => setSelected(null)} onChange={refresh}/>}
@@ -175,7 +185,7 @@ function OrderPanel({ order, onClose, onChange }: { order: ListedOrder; onClose:
       <dl className="detail-grid"><div><dt>Service</dt><dd>{serviceLabels[order.service]}</dd></div><div><dt>Due date</dt><dd>{dateLabel(order.dueDate, true)}</dd></div>
         <div><dt>Received</dt><dd>{dateLabel(order.receivedAt, true)}</dd></div><div><dt>Stage since</dt><dd>{dateLabel(order.stageSince, true)}</dd></div>
         <div><dt>Customer email</dt><dd>{order.email}</dd></div><div><dt>Customer need date</dt><dd>{order.neededBy ? dateLabel(order.neededBy, true) : 'Not provided'}</dd></div></dl>
-      <div className="stage-steps">{stages.map((s, i) => <div key={s} className={stages.indexOf(order.stage === 'ON_HOLD' ? order.heldFrom || 'RECEIVED' : order.stage) >= i ? 'done' : ''}><span>{i + 1}</span>{stageLabels[s]}</div>)}</div>
+      <div className="stage-steps">{stages.map((s, i) => { const step = stepIndex(order.stage, order.heldFrom); return <div key={s} className={i < step ? 'done' : i === step ? 'current' : ''}><span>{i + 1}</span>{stageLabels[s]}</div>; })}</div>
       {order.stage === 'ON_HOLD' && <div className="hold-note"><b>Hold reason</b><p>{order.holdReason}</p></div>}
       {order.stage !== 'DELIVERED' && <div className="actions"><h3>Update order</h3>
         <label>Your name<input value={actor} maxLength={80} placeholder="Enter your name" onChange={e => setActor(e.target.value)}/></label>
@@ -190,12 +200,16 @@ function OrderPanel({ order, onClose, onChange }: { order: ListedOrder; onClose:
   </section></div>;
 }
 
-function Tracking() {
+function Tracking({ onBack }: { onBack: () => void }) {
   const [reference, setReference] = useState('');
   const [email, setEmail] = useState('');
   const [result, setResult] = useState<{ reference: string; service: string; stage: OrderStage; dueDate: string } | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  function edit(field: 'reference' | 'email', value: string) {
+    if (field === 'reference') setReference(value); else setEmail(value);
+    setResult(null); setError('');
+  }
   async function submit(e: FormEvent) {
     e.preventDefault(); setError(''); setResult(null); setBusy(true);
     try { setResult(await api('/api/track', { reference, email })); }
@@ -203,12 +217,12 @@ function Tracking() {
   }
   return <div className="tracking-page"><div className="tracking-brand"><span className="brand-mark"><Icon name="brand" size={24}/></span><strong>PaperTrail</strong></div>
     <div className="tracking-card"><div className="eyebrow">CUSTOMER PORTAL</div><h1>Track your order</h1><p>Enter your order reference and email to see your document’s progress.</p>
-      <form onSubmit={submit}><label>Order reference<input required value={reference} onChange={e => setReference(e.target.value)} placeholder="e.g. PT-1041"/></label>
-        <label>Email address<input required type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com"/></label>
+      <form onSubmit={submit}><label>Order reference<input required value={reference} onChange={e => edit('reference', e.target.value)} placeholder="e.g. PT-1041"/></label>
+        <label>Email address<input required type="email" value={email} onChange={e => edit('email', e.target.value)} placeholder="you@example.com"/></label>
         <button className="primary" disabled={busy}>{busy ? 'Searching…' : 'Check status'} <Icon name="arrow" size={17}/></button></form>
       {error && <div className="error">{error}</div>}
       {result && <div className="tracking-result"><div className="eyebrow">{result.reference} · {result.service}</div><h2>{stageLabels[result.stage]}</h2><p>{descriptions[result.stage]}</p>{result.stage !== 'ON_HOLD' && <Progress stage={result.stage}/>}<small>Target date: {dateLabel(result.dueDate, true)}</small></div>}
-    </div><a className="back-link" href="/">Operations workspace</a>
+    </div><button type="button" className="back-link" onClick={onBack}>Operations workspace</button>
   </div>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);

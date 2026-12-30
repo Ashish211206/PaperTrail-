@@ -1,4 +1,3 @@
-export const TODAY = process.env.PAPERTRAIL_TODAY || '2027-01-11';
 export const STAGES = ['RECEIVED', 'DOCUMENTS_CHECKED', 'SUBMITTED', 'ISSUED', 'DELIVERED'] as const;
 export type Stage = typeof STAGES[number];
 export type OrderStage = Stage | 'ON_HOLD';
@@ -38,6 +37,9 @@ export function isDate(value: unknown): value is string {
   const date = new Date(value + 'T00:00:00Z');
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
+const configuredToday = process.env.PAPERTRAIL_TODAY || '2027-01-11';
+if (!isDate(configuredToday)) throw new Error('PAPERTRAIL_TODAY must be a real YYYY-MM-DD date.');
+export const TODAY = configuredToday;
 export function addWorkingDays(start: string, count: number): string {
   if (!isDate(start) || !Number.isInteger(count) || count < 0) throw new Error('Invalid working-day input');
   const d = new Date(start + 'T00:00:00Z');

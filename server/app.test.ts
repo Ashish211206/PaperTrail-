@@ -19,6 +19,8 @@ describe('HTTP API', () => {
     try {
       const invalid = await post('/api/orders/PT-123/actions', { action: 'set-stage', stage: 'DELIVERED', actor: 'Ops' });
       expect(invalid.status).toBe(400);
+      const missingOrder = await post('/api/orders/PT-404/actions', { action: 'advance', actor: 'Ops' });
+      expect(missingOrder.status).toBe(404);
       const missingReason = await post('/api/orders/PT-123/actions', { action: 'hold', actor: 'Ops' });
       expect(missingReason.status).toBe(400);
       const held = await post('/api/orders/PT-123/actions', { action: 'hold', actor: 'Ops', reason: 'Internal note' });

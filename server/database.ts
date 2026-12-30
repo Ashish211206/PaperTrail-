@@ -1,10 +1,13 @@
 import initSqlJs, { type Database, type SqlValue } from 'sql.js';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { isDate, STAGES, TARGETS, transition, TODAY, type Order, type History, type Stage } from './domain';
 
 const require = createRequire(import.meta.url);
+export class StoreError extends Error {
+  constructor(message: string, readonly status = 400) { super(message); }
+}
 const columns = 'reference, email, service, receivedAt, stage, stageSince, neededBy, heldFrom, holdReason';
 const placeholders = '?, ?, ?, ?, ?, ?, ?, ?, ?';
 function normalizedStage(value: unknown): string {
@@ -45,8 +48,18 @@ export class OrderStore {
     if (!this.file) return;
     mkdirSync(dirname(this.file), { recursive: true });
     const temp = this.file + '.tmp';
-    writeFileSync(temp, Buffer.from(this.db.export()));
-    renameSync(temp, this.file);
+    const bytes = Buffer.from(this.db.export());
+    writeFileSync(temp, bytes);
+    // Windows cannot always replace an existing file with rename, and OneDrive can lock it.
+    try { renameSync(temp, this.file); }
+    catch {
+      try { writeFileSync(this.file, bytes); }
+      catch (error) {
+        try { unlinkSync(temp); } catch { /* The temporary copy is cleaned up by the next save. */ }
+        throw error;
+      }
+      try { unlinkSync(temp); } catch { /* The destination already has the saved bytes. */ }
+    }
   }
   initialize() {
     this.db.run(`
@@ -90,20 +103,34 @@ export class OrderStore {
     return this.rows<History>('SELECT * FROM history WHERE reference = ? ORDER BY id DESC', [reference]);
   }
   change(reference: string, action: string, actor: unknown, reason?: string): Order {
+    reference = reference.trim().toUpperCase();
     if (typeof actor !== 'string' || !actor.trim() || actor.trim().length > 80) throw new Error('Enter a name of 1–80 characters.');
-    const old = this.get(reference);
-    if (!old) throw new Error('Order not found.');
-    const { order, detail } = transition(old, action, reason);
-    order.stageSince = TODAY;
+    const previous = this.get(reference);
+    if (!previous) throw new StoreError('Order not found.', 404);
+    const { order, detail } = transition(previous, action, reason);
+    order.stageSince = TODAY < order.receivedAt ? order.receivedAt : TODAY;
     this.db.run('BEGIN');
+    let historyId = 0;
     try {
       this.db.run('UPDATE orders SET stage = ?, stageSince = ?, heldFrom = ?, holdReason = ? WHERE reference = ?',
         [order.stage, order.stageSince, order.heldFrom, order.holdReason, reference]);
       this.db.run('INSERT INTO history (reference, action, detail, actor, changedAt) VALUES (?, ?, ?, ?, ?)',
         [reference, action, detail, actor.trim(), new Date().toISOString()]);
+      historyId = Number(this.rows<{ id: number }>('SELECT last_insert_rowid() AS id')[0]?.id || 0);
       this.db.run('COMMIT');
     } catch (error) { this.db.run('ROLLBACK'); throw error; }
-    this.persist();
+    try { this.persist(); }
+    catch (error) {
+      // The file still has the previous order, so undo the memory change before reporting failure.
+      this.db.run('BEGIN');
+      try {
+        this.db.run('UPDATE orders SET stage = ?, stageSince = ?, heldFrom = ?, holdReason = ? WHERE reference = ?',
+          [previous.stage, previous.stageSince, previous.heldFrom, previous.holdReason, reference]);
+        if (historyId) this.db.run('DELETE FROM history WHERE id = ?', [historyId]);
+        this.db.run('COMMIT');
+      } catch { this.db.run('ROLLBACK'); }
+      throw error;
+    }
     return order;
   }
   close() { this.db.close(); }
